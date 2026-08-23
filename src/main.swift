@@ -21,6 +21,17 @@ private let debugScript = """
           callBtns.push(lbl2 + ':' + (getComputedStyle(headerEls[hx]).display !== 'none' ? 'shown' : 'hidden'));
         }
       }
+      var menuHits = { 'Send call link': 'not-found', 'New group call': 'not-found' };
+      for (var mk in menuHits) {
+        var menuEls = document.querySelectorAll('[role="menuitem"], [role="menu"] li');
+        for (var mi = 0; mi < menuEls.length; mi++) {
+          var t = (menuEls[mi].textContent || '').replace(/\\s+/g, ' ').trim();
+          if (t.indexOf(mk) !== -1) {
+            menuHits[mk] = getComputedStyle(menuEls[mi]).display !== 'none' ? 'shown' : 'hidden';
+            break;
+          }
+        }
+      }
       var out = {
         label: label,
         readyState: document.readyState,
@@ -30,7 +41,8 @@ private let debugScript = """
         chatList: !!pane,
         chatListVisible: pane ? getComputedStyle(pane).display !== 'none' : false,
         mainVisible: main ? getComputedStyle(main).display !== 'none' : false,
-        callBtns: callBtns
+        callBtns: callBtns,
+        menuHits: menuHits
       };
       if (window.webkit && window.webkit.messageHandlers) {
         window.webkit.messageHandlers.debugLog.postMessage(JSON.stringify(out));
@@ -114,23 +126,76 @@ private let cleanupScript = """
   var MENU_ITEMS = ['Send call link', 'New group call'];
 
   function hideCallMenuItems() {
+    var hits = 0;
     var menus = document.querySelectorAll('[role="menu"]');
     for (var m = 0; m < menus.length; m++) {
-      var items = menus[m].querySelectorAll('li');
+      var items = menus[m].querySelectorAll('[role="menuitem"], li');
       for (var i = 0; i < items.length; i++) {
         var li = items[i];
         if (li.style && li.style.display === 'none') continue;
         var t = (li.textContent || '').replace(/\\s+/g, ' ').trim();
+        var a = (li.getAttribute && li.getAttribute('aria-label') || '').trim();
         for (var j = 0; j < MENU_ITEMS.length; j++) {
-          if (t.indexOf(MENU_ITEMS[j]) !== -1) {
+          if (t === MENU_ITEMS[j] || t.indexOf(MENU_ITEMS[j]) !== -1 || a === MENU_ITEMS[j]) {
             li.style.display = 'none';
+            hits++;
             break;
           }
         }
       }
     }
   }
-  setInterval(hideCallMenuItems, 2000);
+
+  function watchCallMenu() {
+    hideCallMenuItems();
+    var target = document.body;
+    if (!target) return;
+    var mo = new MutationObserver(function () { hideCallMenuItems(); });
+    mo.observe(target, { childList: true, subtree: true, attributes: true, attributeFilter: ['role'] });
+  }
+  if (document.body) watchCallMenu();
+  else document.addEventListener('DOMContentLoaded', watchCallMenu);
+
+  function norm(s) { return (s || '').replace(/\\s+/g, ' ').trim(); }
+  function isReadMoreEl(el) {
+    var n = norm(el && el.textContent);
+    if (!n || n.length > 6) return false;
+    return /^read\\s?more$/i.test(n) || /^see\\s?more$/i.test(n);
+  }
+  function msgContainer(node) {
+    var el = node;
+    for (var g = 0; el && g < 20; g++, el = el.parentElement) {
+      if (el.getAttribute && el.getAttribute('data-testid') === 'msg-container') return el;
+      var c = (el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className) || '';
+      if (/message-in|message-out/.test(String(c))) return el;
+    }
+    return node.closest ? node.closest('[data-testid="msg-container"]') : null;
+  }
+  function expandReadMore(container) {
+    if (!container) return;
+    var els = container.querySelectorAll('div,span,p,section');
+    for (var i = 0; i < els.length; i++) {
+      var st; try { st = getComputedStyle(els[i]); } catch (e) { continue; }
+      if (st.display === '-webkit-box') { els[i].style.display = 'block'; }
+      if (st.webkitLineClamp && st.webkitLineClamp !== 'none') { els[i].style.webkitLineClamp = 'unset'; }
+      if (st.overflow === 'hidden' || st.overflow === 'clip') { els[i].style.overflow = 'visible'; }
+      if (st.maxHeight && st.maxHeight !== 'none') { els[i].style.maxHeight = 'none'; }
+    }
+    var labels = container.querySelectorAll('div,span');
+    for (var j = 0; j < labels.length; j++) {
+      var t = norm(labels[j].textContent);
+      if (t.length <= 5 && (/^read\\s?more$/i.test(t) || /^see\\s?more$/i.test(t))) {
+        labels[j].style.display = 'none';
+      }
+    }
+  }
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t || !t.closest) return;
+    for (var k = 0, p = t; k < 5 && p; k++, p = p.parentElement) {
+      if (isReadMoreEl(p)) { expandReadMore(msgContainer(p)); break; }
+    }
+  }, true);
 })();
 """
 
@@ -285,7 +350,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         contentController.add(self, name: "callState")
         configuration.userContentController = contentController
 
-        webView = WKWebView(frame: .zero, configuration: configuration)
+        let contentRect = NSRect(x: 0, y: 0, width: 1280, height: 860)
+        webView = WKWebView(frame: contentRect, configuration: configuration)
+        webView.autoresizingMask = [.width, .height]
         webView.customUserAgent = userAgent
         webView.navigationDelegate = self
         webView.uiDelegate = self
