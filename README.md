@@ -54,7 +54,7 @@ Attaching files still works — the OS file picker is explicit user input, not i
 
 ## Build from source
 
-Requires Xcode Command Line Tools (`xcode-select --install`).
+Requires Xcode Command Line Tools (`xcode-select --install`). `make` produces an Intel (x86_64) binary for macOS 13 and later, including macOS 26.
 
 ```sh
 make            # build the app bundle in build/
