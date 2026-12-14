@@ -22,7 +22,7 @@ $(APP_DIR): $(BIN) $(PLIST_SRC) $(ENT_SRC) $(ICNS_SRC)
 
 $(BIN): src/main.swift
 	@mkdir -p $(MACOS_DIR)
-	@swiftc -O -framework AppKit -framework WebKit -o $@ src/main.swift
+	@swiftc -O -target x86_64-apple-macosx13.0 -framework AppKit -framework WebKit -o $@ src/main.swift
 
 icon: build/icon_1024.png build/AppIcon.iconset
 	@iconutil -c icns build/AppIcon.iconset -o src/AppIcon.icns
